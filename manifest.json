@@ -1,7 +1,7 @@
 {
   "name": "openwrt_extended",
   "title": "OpenWrt Extended Monitoring (Wi-Fi, nftables ipsets, owut/apk updates)",
-  "version": "2.0.1",
+  "version": "1.0.0",
   "author": "Michael Kranz <michasHL>",
   "description": "Monitors OpenWrt Wi-Fi radios and associated clients, firewall4 nftables ipsets, and available firmware (owut) and package (apk/opkg) updates.",
   "download_url": "https://github.com/michasHL/checkmk-openwrt-extended",
