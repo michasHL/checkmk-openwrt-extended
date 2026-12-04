@@ -1,0 +1,140 @@
+#!/bin/sh
+# Copyright (C) 2026 Micha Kranz <michasHL> - License: GNU General Public License v2
+# Checkmk agent plugin: openwrt_extended
+# Emits three sections for OpenWrt routers and APs (BusyBox /bin/sh compatible):
+#   <<<openwrt_wifi:sep(9)>>>
+#   <<<openwrt_ipset:sep(9)>>>
+#   <<<openwrt_updates:sep(9)>>>
+
+# Optional configuration file: /etc/check_mk/openwrt_extended.cfg
+#   ENABLE_WIFI=1
+#   ENABLE_IPSET=1
+#   ENABLE_UPDATES=1
+#   IPSET_TABLE="inet fw4"
+#   UPDATES_CACHE_FILE="/tmp/mk_openwrt_updates.cache"
+#   UPDATES_CACHE_MIN=360
+#   UPDATES_ERR_CACHE_MIN=30
+ENABLE_WIFI=1
+ENABLE_IPSET=1
+ENABLE_UPDATES=1
+IPSET_TABLE="inet fw4"
+UPDATES_CACHE_FILE="/tmp/mk_openwrt_updates.cache"
+UPDATES_CACHE_MIN=360
+UPDATES_ERR_CACHE_MIN=30
+CFG_FILE="${MK_CONFDIR:-/etc/check_mk}/openwrt_extended.cfg"
+if [ -r "$CFG_FILE" ]; then
+  # shellcheck disable=SC1090
+  . "$CFG_FILE"
+fi
+
+# 1. Wi-Fi radios and associated clients (iwinfo)
+if [ "$ENABLE_WIFI" = 1 ] && command -v iwinfo >/dev/null 2>&1; then
+  ifaces=$(iwinfo 2>/dev/null | awk '/ESSID:/{print $1}')
+  if [ -n "$ifaces" ]; then
+    echo "<<<openwrt_wifi:sep(9)>>>"
+    for iface in $ifaces; do
+      info=$(iwinfo "$iface" info 2>/dev/null)
+      essid=$(printf '%s\n' "$info" | sed -n 's/.*ESSID: *"\(.*\)"/\1/p' | head -n 1)
+      [ -z "$essid" ] && essid="unknown"
+      channel=$(printf '%s\n' "$info" | sed -n 's/.*Channel: *\([0-9][0-9]*\).*/\1/p' | head -n 1)
+      freq=$(printf '%s\n' "$info" | sed -n 's/.*Channel: *[0-9][0-9]* (\([0-9.]*\) GHz).*/\1/p' | head -n 1)
+      htmode=$(printf '%s\n' "$info" | sed -n 's/.*HT Mode: *\([^ ]*\).*/\1/p' | head -n 1)
+      txpower=$(printf '%s\n' "$info" | sed -n 's/.*Tx-Power: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
+      signal=$(printf '%s\n' "$info" | sed -n 's/.*Signal: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
+      noise=$(printf '%s\n' "$info" | sed -n 's/.*Noise: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
+      bitrate=$(printf '%s\n' "$info" | sed -n 's/.*Bit Rate: *\([0-9.][0-9.]*\) MBit\/s.*/\1/p' | head -n 1)
+      clients=$(iwinfo "$iface" assoclist 2>/dev/null | grep -c ' dBm' || true)
+      printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
+        "$iface" "$essid" "${channel:-}" "${freq:-}" "${htmode:-}" \
+        "${txpower:-}" "${signal:-}" "${noise:-}" "${bitrate:-}" "${clients:-0}"
+    done
+  fi
+fi
+
+# 2. Firewall4 nftables ipsets (discovered from UCI firewall ipset sections)
+if [ "$ENABLE_IPSET" = 1 ] && command -v uci >/dev/null 2>&1 && command -v nft >/dev/null 2>&1; then
+  ipsets=$(uci show firewall 2>/dev/null | sed -n 's/^firewall\.\([^=]*\)=ipset$/\1/p')
+  if [ -n "$ipsets" ]; then
+    echo "<<<openwrt_ipset:sep(9)>>>"
+    for sec in $ipsets; do
+      name=$(uci -q get "firewall.${sec}.name" || echo "$sec")
+      uci_entries=$(uci -q get "firewall.${sec}.entry" 2>/dev/null | wc -w | tr -d ' ')
+      # shellcheck disable=SC2086
+      if nft_out=$(nft list set $IPSET_TABLE "$name" 2>/dev/null); then
+        present=1
+        nft_elems=$(printf '%s\n' "$nft_out" | awk '
+          /elements = \{/ { in_el=1 }
+          in_el {
+            line=$0
+            sub(/.*elements = \{/, "", line)
+            if (line ~ /\}/) { sub(/\}.*/, "", line); in_el=0 }
+            n = split(line, parts, ",")
+            for (i=1; i<=n; i++) {
+              gsub(/^[ \t]+|[ \t]+$/, "", parts[i])
+              if (parts[i] != "") count++
+            }
+          }
+          END { print count + 0 }
+        ')
+      else
+        present=0
+        nft_elems=0
+      fi
+      printf '%s\t%s\t%s\t%s\n' "$name" "$present" "$nft_elems" "${uci_entries:-0}"
+    done
+  fi
+fi
+
+# 3. Firmware (owut) and package (apk/opkg) updates (self-cached)
+if [ "$ENABLE_UPDATES" = 1 ]; then
+CACHE="$UPDATES_CACHE_FILE"
+max="$UPDATES_CACHE_MIN"
+grep -q '	err	' "$CACHE" 2>/dev/null && max="$UPDATES_ERR_CACHE_MIN"
+if [ -s "$CACHE" ] && [ -n "$(find "$CACHE" -mmin -"$max" 2>/dev/null)" ]; then
+  echo "<<<openwrt_updates:sep(9)>>>"
+  cat "$CACHE"
+else
+  installed=""
+  if [ -r /etc/openwrt_release ]; then
+    # shellcheck disable=SC1091
+    installed=$(. /etc/openwrt_release && echo "$DISTRIB_RELEASE")
+  fi
+  latest=""
+  fw_status="err"
+  if command -v owut >/dev/null 2>&1; then
+    latest=$(owut versions 2>/dev/null | sed -n 's/^ *\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\) (.*latest.*$/\1/p' | tail -n 1)
+    [ -n "$latest" ] && fw_status="ok"
+  fi
+
+  pkg_count=0
+  pkg_status="err"
+  pkg_samples=""
+  if command -v apk >/dev/null 2>&1; then
+    if apk update -q >/dev/null 2>&1; then
+      pkg_status="ok"
+      upg=$(apk list --upgradable 2>/dev/null)
+      if [ -n "$upg" ]; then
+        pkg_count=$(printf '%s\n' "$upg" | wc -l | tr -d ' ')
+        pkg_samples=$(printf '%s\n' "$upg" | head -n 5 | sed 's/-[0-9][^ ]* .*//' | tr '\n' ',' | sed 's/,$//')
+      fi
+    fi
+  elif command -v opkg >/dev/null 2>&1; then
+    if opkg update >/dev/null 2>&1; then
+      pkg_status="ok"
+      upg=$(opkg list-upgradable 2>/dev/null)
+      if [ -n "$upg" ]; then
+        pkg_count=$(printf '%s\n' "$upg" | wc -l | tr -d ' ')
+        pkg_samples=$(printf '%s\n' "$upg" | head -n 5 | awk '{print $1}' | tr '\n' ',' | sed 's/,$//')
+      fi
+    fi
+  fi
+
+  {
+    printf 'FIRMWARE\t%s\t%s\t%s\n' "${installed:-unknown}" "${latest:-}" "$fw_status"
+    printf 'PACKAGES\t%s\t%s\t%s\n' "$pkg_count" "$pkg_status" "$pkg_samples"
+  } > "${CACHE}.new"
+  mv -f "${CACHE}.new" "$CACHE"
+  echo "<<<openwrt_updates:sep(9)>>>"
+  cat "$CACHE"
+fi
+fi

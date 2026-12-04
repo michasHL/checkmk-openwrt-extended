@@ -1,0 +1,19 @@
+title: OpenWrt: Firewall4 nftables ipset Health
+agents: linux
+catalog: os/networking
+license: GPLv2
+distribution: openwrt_extended
+description:
+ This check monitors firewall4 nftables ipsets declared in OpenWrt's UCI
+ firewall configuration ({/etc/config/firewall}). It verifies that each set
+ exists in nftables (default table {inet fw4}, configurable via
+ {IPSET_TABLE} in {/etc/check_mk/openwrt_extended.cfg}) and checks the
+ number of active nftables elements against configurable lower thresholds.
+
+ If a configured set is missing from nftables, the service becomes {CRIT}.
+
+item:
+ The name of the firewall4 ipset.
+
+discovery:
+ One service is created for each UCI {firewall.<section>=ipset} definition.

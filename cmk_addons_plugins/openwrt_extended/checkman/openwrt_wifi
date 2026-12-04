@@ -1,0 +1,19 @@
+title: OpenWrt: Wi-Fi Radio and Associated Clients
+agents: linux
+catalog: os/networking
+license: GPLv2
+distribution: openwrt_extended
+description:
+ This check monitors OpenWrt Wi-Fi access point interfaces reported by
+ {iwinfo}. It displays the ESSID, channel, frequency, HT mode, Tx power,
+ signal, noise floor, bitrate, and the number of associated stations.
+
+ You need to deploy the agent plug-in {mk_openwrt_extended} on the OpenWrt
+ device. Optional upper and lower client-count thresholds can be configured
+ via the Setup ruleset {OpenWrt Wi-Fi radio}.
+
+item:
+ The Wi-Fi interface name (e.g. {phy0-ap0}).
+
+discovery:
+ One service is created for each Wi-Fi interface reported by {iwinfo}.

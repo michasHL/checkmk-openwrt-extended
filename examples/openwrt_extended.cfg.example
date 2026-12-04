@@ -1,0 +1,21 @@
+# /etc/check_mk/openwrt_extended.cfg
+# Optional overrides for the mk_openwrt_extended agent plugin.
+# Every setting is optional; the values below are the defaults.
+
+# Set a section to 0 to turn it off.
+ENABLE_WIFI=1
+ENABLE_IPSET=1
+ENABLE_UPDATES=1
+
+# nftables family and table that firewall4 uses for ipsets.
+IPSET_TABLE="inet fw4"
+
+# owut and apk/opkg queries are slow and hit the network, so the plugin caches them.
+# Minutes to keep a good result, and minutes to keep an error result before retrying.
+UPDATES_CACHE_FILE="/tmp/mk_openwrt_updates.cache"
+UPDATES_CACHE_MIN=360
+UPDATES_ERR_CACHE_MIN=30
+
+# Example: a dumb access point without a firewall or update checks.
+# ENABLE_IPSET=0
+# ENABLE_UPDATES=0

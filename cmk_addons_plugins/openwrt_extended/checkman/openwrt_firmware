@@ -1,0 +1,18 @@
+title: OpenWrt: Firmware Release Availability (owut)
+agents: linux
+catalog: os/misc
+license: GPLv2
+distribution: openwrt_extended
+description:
+ This check compares the installed OpenWrt release in
+ {/etc/openwrt_release} against the latest stable release reported by
+ {owut versions}. The agent plug-in {mk_openwrt_extended} caches the query
+ result locally (default 6 hours, 30 minutes on error) because OpenWrt's
+ BusyBox environment lacks {nohup} for agent-side asynchronous caching.
+
+ The service goes {WARN} (configurable via {OpenWrt Firmware (owut)}) when
+ a newer stable release is available, and {UNKNOWN} if {owut} fails.
+
+discovery:
+ One service is created per OpenWrt host when the {openwrt_updates} section
+ is present.

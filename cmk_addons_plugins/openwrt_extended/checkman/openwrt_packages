@@ -1,0 +1,18 @@
+title: OpenWrt: Upgradable Packages (apk/opkg)
+agents: linux
+catalog: os/misc
+license: GPLv2
+distribution: openwrt_extended
+description:
+ This check reports the number of upgradable packages on OpenWrt devices
+ using {apk} (OpenWrt 25.x+) or {opkg} (OpenWrt 24.10 and earlier).
+
+ By default, package update alerts are suppressed while a newer OpenWrt
+ firmware release is available (because a firmware upgrade via {owut}
+ replaces the package set). Both the suppression behavior and upgradable
+ package thresholds are configurable via the Setup ruleset
+ {OpenWrt Packages (apk/opkg)}.
+
+discovery:
+ One service is created per OpenWrt host when the {openwrt_updates} section
+ is present.
