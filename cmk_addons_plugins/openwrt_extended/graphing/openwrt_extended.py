@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# Copyright (C) 2026 Micha Kranz <michasHL> - License: GNU General Public License v2
+# Copyright (C) 2026 Michael Kranz <michasHL> - License: GNU General Public License v2
 """Checkmk graphing v1 definitions (metrics, graphs, perfometers) for openwrt_extended."""
 
 from __future__ import annotations

@@ -38,12 +38,12 @@ Download the latest `.mkp` from [GitHub Releases](https://github.com/michasHL/ch
 From the CLI as the Checkmk site user (`omd su <site>`):
 
 ```bash
-mkp add openwrt_extended-2.0.0.mkp
-mkp enable openwrt_extended 2.0.0
+mkp add openwrt_extended-2.0.1.mkp
+mkp enable openwrt_extended 2.0.1
 omd reload apache
 ```
 
-In the Web UI, open Setup, then Maintenance, then Extension packages. Upload `openwrt_extended-2.0.0.mkp`, enable it, and activate changes.
+In the Web UI, open Setup, then Maintenance, then Extension packages. Upload `openwrt_extended-2.0.1.mkp`, enable it, and activate changes.
 
 ### 2. Create an SSH key for Checkmk
 
@@ -171,7 +171,7 @@ PACKAGES	12	ok	curl,ca-bundle
 - **Plugin or agent gone after a firmware upgrade.** Add both paths to `/etc/sysupgrade.conf` (installation step 3).
 - **SSH asks for a password or prints a banner.** Check that the key line in `/etc/dropbear/authorized_keys` starts with `command="/usr/bin/check_mk_agent"` and that the datasource rule uses `-o BatchMode=yes`.
 - **Ruleset missing after `mkp enable`.** Run `omd reload apache` as the site user and reload the Setup page.
-- **Check errors or tracebacks.** Run `cmk --debug -nv <host>` and inspect the package with `mkp list` and `mkp inspect openwrt_extended-2.0.0.mkp`.
+- **Check errors or tracebacks.** Run `cmk --debug -nv <host>` and inspect the package with `mkp list` and `mkp inspect openwrt_extended-2.0.1.mkp`.
 
 ## Development and contributing
 

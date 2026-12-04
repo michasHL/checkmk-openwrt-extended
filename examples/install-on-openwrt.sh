@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (C) 2026 Micha Kranz <michasHL> - License: GNU General Public License v2
+# Copyright (C) 2026 Michael Kranz <michasHL> - License: GNU General Public License v2
 #
 # Install the Checkmk OpenWrt agent and the mk_openwrt_extended plugin on an OpenWrt device,
 # keep both across sysupgrade, and authorize a forced-command SSH key so the Checkmk site can
