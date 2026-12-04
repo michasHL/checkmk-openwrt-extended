@@ -1,5 +1,5 @@
 #!/bin/sh
-# Copyright (C) 2026 Micha Kranz <michasHL> - License: GNU General Public License v2
+# Copyright (C) 2026 Michael Kranz <michasHL> - License: GNU General Public License v2
 # Checkmk agent plugin: openwrt_extended
 # Emits three sections for OpenWrt routers and APs (BusyBox /bin/sh compatible):
 #   <<<openwrt_wifi:sep(9)>>>
