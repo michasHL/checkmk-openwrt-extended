@@ -7,13 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-## [1.0.1] - 2026-12-05
-
-### Fixed
-- `mk_openwrt_extended` now matches the `FIRMWARE` status field with `awk` instead of `grep`, so a failed `owut versions` lookup uses the 30 minute error cache instead of the 6 hour normal cache.
-- `OpenWrt Firmware` and `OpenWrt Packages` now parse and compare OpenWrt versions numerically (`X.Y.Z` and `X.Y.Z-rcN`). Non-release builds such as `SNAPSHOT` and releases newer than the latest stable release report OK and no longer suppress package update alerts.
-
-## [1.0.0] - 2026-12-04
+## [1.0.0] - 2026-12-05
 
 First public release.
 
