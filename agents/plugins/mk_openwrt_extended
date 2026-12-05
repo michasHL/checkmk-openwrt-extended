@@ -89,7 +89,9 @@ fi
 if [ "$ENABLE_UPDATES" = 1 ]; then
 CACHE="$UPDATES_CACHE_FILE"
 max="$UPDATES_CACHE_MIN"
-grep -q '	err	' "$CACHE" 2>/dev/null && max="$UPDATES_ERR_CACHE_MIN"
+if [ -r "$CACHE" ] && awk -F '\t' '($1 == "FIRMWARE" && $4 == "err") || ($1 == "PACKAGES" && $3 == "err") { e = 1 } END { exit !e }' "$CACHE" 2>/dev/null; then
+  max="$UPDATES_ERR_CACHE_MIN"
+fi
 if [ -s "$CACHE" ] && [ -n "$(find "$CACHE" -mmin -"$max" 2>/dev/null)" ]; then
   echo "<<<openwrt_updates:sep(9)>>>"
   cat "$CACHE"

@@ -12,6 +12,10 @@ description:
 
  The service goes {WARN} (configurable via {OpenWrt Firmware (owut)}) when
  a newer stable release is available, and {UNKNOWN} if {owut} fails.
+ Versions are compared numerically ({X.Y.Z} and {X.Y.Z-rcN}). A release
+ candidate warns when the final release is available. Non-release builds
+ (such as {SNAPSHOT}) and releases newer than the latest stable release
+ stay {OK} and do not suppress package update alerts.
 
 discovery:
  One service is created per OpenWrt host when the {openwrt_updates} section

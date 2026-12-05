@@ -38,12 +38,12 @@ Download the latest `.mkp` from [GitHub Releases](https://github.com/michasHL/ch
 From the CLI as the Checkmk site user (`omd su <site>`):
 
 ```bash
-mkp add openwrt_extended-1.0.0.mkp
-mkp enable openwrt_extended 1.0.0
+mkp add openwrt_extended-1.0.1.mkp
+mkp enable openwrt_extended 1.0.1
 omd reload apache
 ```
 
-In the Web UI, open Setup, then Maintenance, then Extension packages. Upload `openwrt_extended-1.0.0.mkp`, enable it, and activate changes.
+In the Web UI, open Setup, then Maintenance, then Extension packages. Upload `openwrt_extended-1.0.1.mkp`, enable it, and activate changes.
 
 ### 2. Create an SSH key for Checkmk
 
@@ -136,7 +136,7 @@ The rulesets are under Setup, Services, Service monitoring rules:
 - **Networking, OpenWrt firewall4 nftables ipset.** Matches by ipset name, such as `allow_v4`.
   - Minimum number of nftables set elements is off by default and prefills 10 for WARN and 1 for CRIT.
   - A set that is configured in UCI but missing from nftables is always CRIT.
-- **Operating System, OpenWrt Firmware (owut).** Host rule. A newer stable OpenWrt release is WARN by default.
+- **Operating System, OpenWrt Firmware (owut).** Host rule. Versions are compared numerically (`X.Y.Z` and `X.Y.Z-rcN`). A newer stable OpenWrt release is WARN by default, including when a release candidate can move to the final release. Non-release builds such as `SNAPSHOT` and releases newer than the latest stable release stay OK and do not suppress package alerts.
 - **Operating System, OpenWrt Packages (apk/opkg).** Host rule.
   - Upgradable packages default to 1 for WARN and 50 for CRIT.
   - "Suppress package alerts when a newer firmware release is available" is on by default. A full `owut` sysupgrade brings the packages up to date anyway, so the package service stays OK while the firmware service warns.
@@ -171,7 +171,7 @@ PACKAGES	12	ok	curl,ca-bundle
 - **Plugin or agent gone after a firmware upgrade.** Add both paths to `/etc/sysupgrade.conf` (installation step 3).
 - **SSH asks for a password or prints a banner.** Check that the key line in `/etc/dropbear/authorized_keys` starts with `command="/usr/bin/check_mk_agent"` and that the datasource rule uses `-o BatchMode=yes`.
 - **Ruleset missing after `mkp enable`.** Run `omd reload apache` as the site user and reload the Setup page.
-- **Check errors or tracebacks.** Run `cmk --debug -nv <host>` and inspect the package with `mkp list` and `mkp inspect openwrt_extended-1.0.0.mkp`.
+- **Check errors or tracebacks.** Run `cmk --debug -nv <host>` and inspect the package with `mkp list` and `mkp inspect openwrt_extended-1.0.1.mkp`.
 
 ## Development and contributing
 

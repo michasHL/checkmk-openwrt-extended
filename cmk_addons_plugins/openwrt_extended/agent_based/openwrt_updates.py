@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -20,6 +21,26 @@ from cmk.agent_based.v2 import (
     StringTable,
     check_levels,
 )
+
+_VERSION_RE = re.compile(r"^(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?$")
+
+
+def _parse_openwrt_version(version: str) -> tuple[int, int, int, int, int] | None:
+    match = _VERSION_RE.match(version.strip())
+    if not match:
+        return None
+    major, minor, patch = int(match.group(1)), int(match.group(2)), int(match.group(3))
+    if match.group(4) is None:
+        return (major, minor, patch, 1, 0)
+    return (major, minor, patch, 0, int(match.group(4)))
+
+
+def _is_firmware_outdated(installed: str, latest: str) -> bool:
+    installed_v = _parse_openwrt_version(installed)
+    latest_v = _parse_openwrt_version(latest)
+    if installed_v is None or latest_v is None:
+        return False
+    return installed_v < latest_v
 
 
 @dataclass(frozen=True)
@@ -84,10 +105,32 @@ def check_openwrt_firmware(
         )
         return
 
-    if section.latest == section.installed:
+    installed_v = _parse_openwrt_version(section.installed)
+    latest_v = _parse_openwrt_version(section.latest)
+
+    if installed_v is None:
+        yield Result(
+            state=State.OK,
+            summary=f"{section.installed} is not a release build; no comparison",
+        )
+        return
+
+    if latest_v is None:
+        yield Result(
+            state=State.UNKNOWN,
+            summary=f"Could not parse latest release version: {section.latest}",
+        )
+        return
+
+    if installed_v == latest_v:
         yield Result(
             state=State.OK,
             summary=f"{section.installed} is the latest release",
+        )
+    elif installed_v > latest_v:
+        yield Result(
+            state=State.OK,
+            summary=f"{section.installed} is newer than the latest stable release {section.latest}",
         )
     else:
         avail_state = State(params.get("update_available_state", State.WARN.value))
@@ -114,7 +157,7 @@ def check_openwrt_packages(
         section.fw_ok
         and section.latest
         and section.installed
-        and section.latest != section.installed
+        and _is_firmware_outdated(section.installed, section.latest)
     )
     if fw_outdated and params.get("suppress_when_firmware_outdated", True):
         yield Metric("openwrt_upgradable_packages", section.pkg_count)

@@ -4,8 +4,13 @@
 
 from __future__ import annotations
 
+import os
 import pathlib
+import stat
+import subprocess
 import sys
+import tempfile
+import time
 import unittest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
@@ -97,6 +102,153 @@ class TestOpenWrtUpdates(unittest.TestCase):
 
         pkg = list(openwrt_updates.check_openwrt_packages({}, section))
         self.assertIn(State.WARN, [r.state for r in pkg if isinstance(r, Result)])
+
+    def test_firmware_newer_than_latest_ok_and_packages_not_suppressed(self) -> None:
+        raw = [
+            ["FIRMWARE", "25.12.7", "25.12.6", "ok"],
+            ["PACKAGES", "3", "ok", "curl,openssl,ca-bundle"],
+        ]
+        section = openwrt_updates.parse_openwrt_updates(raw)
+        fw = list(openwrt_updates.check_openwrt_firmware({}, section))
+        self.assertEqual(fw[0].state, State.OK)
+        self.assertIn("newer than the latest stable release", fw[0].summary)
+
+        pkg = list(openwrt_updates.check_openwrt_packages({}, section))
+        self.assertIn(State.WARN, [r.state for r in pkg if isinstance(r, Result)])
+
+    def test_firmware_numeric_version_compare(self) -> None:
+        raw = [
+            ["FIRMWARE", "25.12.10", "25.12.9", "ok"],
+            ["PACKAGES", "3", "ok", "curl,openssl,ca-bundle"],
+        ]
+        section = openwrt_updates.parse_openwrt_updates(raw)
+        fw = list(openwrt_updates.check_openwrt_firmware({}, section))
+        self.assertEqual(fw[0].state, State.OK)
+        self.assertIn("newer than the latest stable release", fw[0].summary)
+
+        pkg = list(openwrt_updates.check_openwrt_packages({}, section))
+        self.assertIn(State.WARN, [r.state for r in pkg if isinstance(r, Result)])
+
+    def test_firmware_rc_is_outdated_against_final(self) -> None:
+        raw = [
+            ["FIRMWARE", "25.12.0-rc2", "25.12.0", "ok"],
+            ["PACKAGES", "3", "ok", "curl,openssl,ca-bundle"],
+        ]
+        section = openwrt_updates.parse_openwrt_updates(raw)
+        fw = list(openwrt_updates.check_openwrt_firmware({}, section))
+        self.assertEqual(fw[0].state, State.WARN)
+
+        pkg = list(openwrt_updates.check_openwrt_packages({}, section))
+        self.assertTrue(all(r.state == State.OK for r in pkg if isinstance(r, Result)))
+
+    def test_firmware_snapshot_is_ok_and_packages_not_suppressed(self) -> None:
+        for installed in ("SNAPSHOT", "25.12-SNAPSHOT"):
+            with self.subTest(installed=installed):
+                raw = [
+                    ["FIRMWARE", installed, "25.12.6", "ok"],
+                    ["PACKAGES", "3", "ok", "curl,openssl,ca-bundle"],
+                ]
+                section = openwrt_updates.parse_openwrt_updates(raw)
+                fw = list(openwrt_updates.check_openwrt_firmware({}, section))
+                self.assertEqual(fw[0].state, State.OK)
+                self.assertIn("not a release build", fw[0].summary)
+
+                pkg = list(openwrt_updates.check_openwrt_packages({}, section))
+                self.assertIn(State.WARN, [r.state for r in pkg if isinstance(r, Result)])
+
+    def test_firmware_and_package_error_paths(self) -> None:
+        raw = [
+            ["FIRMWARE", "25.12.6", "", "err"],
+            ["PACKAGES", "0", "err", ""],
+        ]
+        section = openwrt_updates.parse_openwrt_updates(raw)
+        fw = list(openwrt_updates.check_openwrt_firmware({}, section))
+        self.assertEqual(fw[0].state, State.UNKNOWN)
+        self.assertIn("owut versions failed", fw[0].summary)
+
+        pkg = list(openwrt_updates.check_openwrt_packages({}, section))
+        self.assertEqual(pkg[0].state, State.UNKNOWN)
+        self.assertIn("Package index update failed", pkg[0].summary)
+
+
+class TestAgentPluginUpdatesCache(unittest.TestCase):
+    PLUGIN = REPO_ROOT / "agents" / "plugins" / "mk_openwrt_extended"
+
+    def _run_plugin(self, cache_content: str, age_minutes: int) -> tuple[str, str, bool]:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            conf_dir = tmp_path / "conf"
+            bin_dir = tmp_path / "bin"
+            conf_dir.mkdir()
+            bin_dir.mkdir()
+
+            cache_file = tmp_path / "updates.cache"
+            marker_file = tmp_path / "stub_called"
+
+            cache_file.write_text(cache_content, encoding="utf-8")
+            old_ts = time.time() - age_minutes * 60
+            os.utime(cache_file, (old_ts, old_ts))
+
+            (conf_dir / "openwrt_extended.cfg").write_text(
+                f'ENABLE_WIFI=0\nENABLE_IPSET=0\nUPDATES_CACHE_FILE="{cache_file}"\n',
+                encoding="utf-8",
+            )
+
+            owut_stub = bin_dir / "owut"
+            owut_stub.write_text(
+                f'#!/bin/sh\ntouch "{marker_file}"\necho " 25.12.6 (latest)"\n',
+                encoding="utf-8",
+            )
+            owut_stub.chmod(owut_stub.stat().st_mode | stat.S_IXUSR)
+
+            apk_stub = bin_dir / "apk"
+            apk_stub.write_text(
+                "#!/bin/sh\n"
+                f'touch "{marker_file}"\n'
+                'if [ "$1" = "update" ]; then exit 0; fi\n'
+                'if [ "$1" = "list" ]; then echo "curl-8.12.0-r0 x86_64 {curl} (MIT)"; exit 0; fi\n'
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            apk_stub.chmod(apk_stub.stat().st_mode | stat.S_IXUSR)
+
+            env = os.environ.copy()
+            env["MK_CONFDIR"] = str(conf_dir)
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '/usr/bin:/bin')}"
+
+            proc = subprocess.run(
+                ["sh", str(self.PLUGIN)],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            return proc.stdout, cache_file.read_text(encoding="utf-8"), marker_file.exists()
+
+    def test_firmware_err_refreshes_after_30_minutes(self) -> None:
+        stdout, cache, called = self._run_plugin(
+            "FIRMWARE\t25.12.5\t\terr\nPACKAGES\t0\tok\t\n",
+            age_minutes=60,
+        )
+        self.assertTrue(called)
+        self.assertIn("FIRMWARE\tunknown\t25.12.6\tok", cache)
+        self.assertIn("<<<openwrt_updates:sep(9)>>>", stdout)
+
+    def test_ok_cache_is_reused_within_360_minutes(self) -> None:
+        initial = "FIRMWARE\t25.12.6\t25.12.6\tok\nPACKAGES\t0\tok\t\n"
+        stdout, cache, called = self._run_plugin(initial, age_minutes=60)
+        self.assertFalse(called)
+        self.assertEqual(cache, initial)
+        self.assertIn("FIRMWARE\t25.12.6\t25.12.6\tok", stdout)
+
+    def test_packages_err_refreshes_after_30_minutes(self) -> None:
+        stdout, cache, called = self._run_plugin(
+            "FIRMWARE\t25.12.6\t25.12.6\tok\nPACKAGES\t0\terr\t\n",
+            age_minutes=60,
+        )
+        self.assertTrue(called)
+        self.assertIn("PACKAGES\t1\tok\tcurl", cache)
+        self.assertIn("<<<openwrt_updates:sep(9)>>>", stdout)
 
 
 if __name__ == "__main__":
