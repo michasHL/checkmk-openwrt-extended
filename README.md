@@ -136,7 +136,7 @@ The rulesets are under Setup, Services, Service monitoring rules:
 - **Networking, OpenWrt firewall4 nftables ipset.** Matches by ipset name, such as `allow_v4`.
   - Minimum number of nftables set elements is off by default and prefills 10 for WARN and 1 for CRIT.
   - A set that is configured in UCI but missing from nftables is always CRIT.
-- **Operating System, OpenWrt Firmware (owut).** Host rule. A newer stable OpenWrt release is WARN by default.
+- **Operating System, OpenWrt Firmware (owut).** Host rule. Versions are compared numerically (`X.Y.Z` and `X.Y.Z-rcN`). A newer stable OpenWrt release is WARN by default, including when a release candidate can move to the final release. Non-release builds such as `SNAPSHOT` and releases newer than the latest stable release stay OK and do not suppress package alerts.
 - **Operating System, OpenWrt Packages (apk/opkg).** Host rule.
   - Upgradable packages default to 1 for WARN and 50 for CRIT.
   - "Suppress package alerts when a newer firmware release is available" is on by default. A full `owut` sysupgrade brings the packages up to date anyway, so the package service stays OK while the firmware service warns.
