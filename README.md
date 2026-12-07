@@ -87,15 +87,21 @@ cat >> /etc/sysupgrade.conf <<'EOF'
 /usr/bin/check_mk_agent
 /usr/lib/check_mk_agent/plugins/mk_openwrt_extended
 EOF
-# Must print nothing. If it prints a line, remove that line from authorized_keys first.
-grep -F "$(awk '{print $2}' /tmp/id_openwrt.pub)" /etc/dropbear/authorized_keys
-echo "command=\"/usr/bin/check_mk_agent\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $(cat /tmp/id_openwrt.pub)" \
-  >> /etc/dropbear/authorized_keys
+KEY=$(awk '{print $2; exit}' /tmp/id_openwrt.pub)
+AK=/etc/dropbear/authorized_keys
+if [ -z "$KEY" ]; then
+  echo "No key found in /tmp/id_openwrt.pub" >&2
+elif [ -e "$AK" ] && { grep -F -- "$KEY" "$AK"; [ $? -ne 1 ]; }; then
+  echo "Key already in $AK, or $AK is unreadable. Nothing added." >&2
+else
+  echo "command=\"/usr/bin/check_mk_agent\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $(cat /tmp/id_openwrt.pub)" \
+    >> "$AK"
+fi
 ```
 
 Stock OpenWrt has no `install` command, so the steps use `cp` and `chmod`. Check that the agent is in place before you add the key line.
 
-The key line restricts the key to the agent: no shell, no forwarding, no pty. dropbear uses the first line that matches a key, so the key must not already be in `authorized_keys`. The `grep` above checks this, and the install script stops with an error in that case. dropbear keeps `/etc/dropbear/` across sysupgrade.
+The key line restricts the key to the agent: no shell, no forwarding, no pty. dropbear uses the first line that matches a key, so the key must not already be in `authorized_keys`. The block above only adds the line when the key is not there yet. If it prints a matching line, remove that line by hand and run the block again. The install script stops with an error in the same case. dropbear keeps `/etc/dropbear/` across sysupgrade.
 
 ### 4. Point Checkmk at the agent
 

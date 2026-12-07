@@ -26,6 +26,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `OpenWrt Packages` reports "Package update check failed" for any failed index refresh or package listing.
 - The missing-set message for ipsets no longer names `inet fw4` when `IPSET_TABLE` is set to another table.
 - The README's manual install steps use `cp` and `chmod`, because stock OpenWrt has no `install` command.
+- The README's manual install steps only add the key line when the key is not in `authorized_keys` yet.
 - `build_mkp.py` sets the gzip compression level explicitly, so the `.mkp` checksum does not depend on the Python version.
 - `shellcheck` in CI also covers `examples/install-on-openwrt.sh`.
 
