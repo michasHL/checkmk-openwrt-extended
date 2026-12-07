@@ -102,7 +102,7 @@ CACHE="$UPDATES_CACHE_FILE"
 max="$UPDATES_CACHE_MIN"
 # Only trust a regular cache file owned by the user running the plugin (root).
 cache_ok=0
-if [ -f "$CACHE" ] && [ ! -L "$CACHE" ] && [ -O "$CACHE" ]; then
+if [ -f "$CACHE" ] && [ ! -L "$CACHE" ] && [ -n "$(find "$CACHE" -user "$(id -u)" 2>/dev/null)" ]; then
   cache_ok=1
 fi
 if [ "$cache_ok" = 1 ] && awk -F '\t' '($1 == "FIRMWARE" && $4 == "err") || ($1 == "PACKAGES" && $3 == "err") { e = 1 } END { exit !e }' "$CACHE" 2>/dev/null; then
