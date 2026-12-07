@@ -53,6 +53,9 @@ def _opt_float(val: str) -> float | None:
 def parse_openwrt_wifi(string_table: StringTable) -> dict[str, WifiRadio]:
     parsed: dict[str, WifiRadio] = {}
     for row in string_table:
+        if len(row) == 9:
+            # Checkmk strips a trailing empty client column unless the section uses nostrip().
+            row = [*row, ""]
         if len(row) < 10:
             continue
         if len(row) > 10:

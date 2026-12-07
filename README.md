@@ -87,13 +87,15 @@ cat >> /etc/sysupgrade.conf <<'EOF'
 /usr/bin/check_mk_agent
 /usr/lib/check_mk_agent/plugins/mk_openwrt_extended
 EOF
+# Must print nothing. If it prints a line, remove that line from authorized_keys first.
+grep -F "$(awk '{print $2}' /tmp/id_openwrt.pub)" /etc/dropbear/authorized_keys
 echo "command=\"/usr/bin/check_mk_agent\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $(cat /tmp/id_openwrt.pub)" \
   >> /etc/dropbear/authorized_keys
 ```
 
 Stock OpenWrt has no `install` command, so the steps use `cp` and `chmod`. Check that the agent is in place before you add the key line.
 
-The key line restricts the key to the agent: no shell, no forwarding, no pty. dropbear uses the first line that matches a key, so the key must not already be in `authorized_keys` without these options. The install script stops with an error in that case. dropbear keeps `/etc/dropbear/` across sysupgrade.
+The key line restricts the key to the agent: no shell, no forwarding, no pty. dropbear uses the first line that matches a key, so the key must not already be in `authorized_keys`. The `grep` above checks this, and the install script stops with an error in that case. dropbear keeps `/etc/dropbear/` across sysupgrade.
 
 ### 4. Point Checkmk at the agent
 
@@ -143,7 +145,7 @@ The rulesets are under Setup, Services, Service monitoring rules:
 - **Networking, OpenWrt firewall4 nftables ipset.** Matches by ipset name, such as `allow_v4`.
   - Minimum number of nftables set elements is off by default and prefills 10 for WARN and 1 for CRIT.
   - A set that is configured in UCI but missing from nftables is always CRIT. Sets with `option enabled '0'` are skipped, because firewall4 does not create them.
-- **Operating System, OpenWrt Firmware (owut).** Host rule. Versions are compared numerically (`X.Y.Z` and `X.Y.Z-rcN`). A newer stable OpenWrt release is WARN by default, including when a release candidate can move to the final release. Non-release builds such as `SNAPSHOT` and releases newer than the latest stable release stay OK and do not suppress package alerts.
+- **Operating System, OpenWrt Firmware (owut).** Host rule. Versions are compared numerically (`X.Y.Z` and `X.Y.Z-rcN`). A newer stable OpenWrt release is WARN by default, including when a release candidate can move to the final release. If the newer release is on another release branch, such as 25.12 on a 24.10 device, the service names `owut upgrade --version-to <version>`, because plain `owut upgrade` stays on the installed branch. Non-release builds such as `SNAPSHOT` and releases newer than the latest stable release stay OK and do not suppress package alerts.
 - **Operating System, OpenWrt Packages (apk/opkg).** Host rule.
   - Upgradable packages default to 1 for WARN and 50 for CRIT.
   - "Suppress package alerts when a newer firmware release is available" is on by default. A full `owut` sysupgrade brings the packages up to date anyway, so the package service stays OK while the firmware service warns.
@@ -153,7 +155,7 @@ The rulesets are under Setup, Services, Service monitoring rules:
 Run `/usr/lib/check_mk_agent/plugins/mk_openwrt_extended` on the device, or run `cmk -d <host>` on the Checkmk site, to see the raw sections (tab separated):
 
 ```text
-<<<openwrt_wifi:sep(9)>>>
+<<<openwrt_wifi:sep(9):nostrip()>>>
 phy0-ap0	ExampleWiFi	1	2.412	HE20	30	-42	-92	54.0	5
 phy1-ap0	ExampleGuest	36	5.180	HE160	23	0	-92		0
 <<<openwrt_ipset:sep(9)>>>

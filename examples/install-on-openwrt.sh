@@ -60,16 +60,31 @@ if [ -z "$KEY_BLOB" ]; then
   echo "error: $PUBKEY_FILE does not look like an SSH public key" >&2
   exit 1
 fi
-LINE="command=\"$AGENT\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $PUBKEY"
+OPTIONS="command=\"$AGENT\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty"
 [ -e "$KEYS" ] || { touch "$KEYS"; chmod 0600 "$KEYS"; }
-if ! grep -qxF "$LINE" "$KEYS"; then
-  # dropbear uses the first line that matches a key, so a second, restricted line would not apply.
-  if grep -qF "$KEY_BLOB" "$KEYS"; then
-    echo "error: this key is already in $KEYS with other options; remove that line and run again" >&2
+# Check every active line with this key, ignoring the comment. dropbear uses the first match,
+# so any line without exactly these options would give the key more access than the agent.
+# Prints "ok" if all lines are restricted, "conflict" if one is not, nothing if the key is absent.
+state=$(awk -v blob="$KEY_BLOB" -v opts="$OPTIONS" '
+  /^[ \t]*(#|$)/ { next }
+  {
+    for (i = 1; i <= NF; i++) if ($i == blob) break
+    if (i > NF) next
+    found = 1
+    if (!(i == 3 && $1 == opts)) bad = 1
+  }
+  END { if (bad) print "conflict"; else if (found) print "ok" }
+' "$KEYS")
+case "$state" in
+  conflict)
+    echo "error: this key is in $KEYS with other options; remove those lines and run again" >&2
     exit 1
-  fi
-  echo "$LINE" >> "$KEYS"
-  echo "authorized the Checkmk key in $KEYS"
-fi
+    ;;
+  ok) ;;
+  *)
+    echo "$OPTIONS $PUBKEY" >> "$KEYS"
+    echo "authorized the Checkmk key in $KEYS"
+    ;;
+esac
 
 echo "Test it: $PLUGIN | head"

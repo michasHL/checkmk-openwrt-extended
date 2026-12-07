@@ -33,7 +33,8 @@ fi
 if [ "$ENABLE_WIFI" = 1 ] && command -v iwinfo >/dev/null 2>&1; then
   ifaces=$(iwinfo 2>/dev/null | awk '/ESSID:/{print $1}')
   if [ -n "$ifaces" ]; then
-    echo "<<<openwrt_wifi:sep(9)>>>"
+    # nostrip keeps the empty last column when the client count is unknown.
+    echo "<<<openwrt_wifi:sep(9):nostrip()>>>"
     for iface in $ifaces; do
       info=$(iwinfo "$iface" info 2>/dev/null)
       essid=$(printf '%s\n' "$info" | sed -n 's/.*ESSID: *"\(.*\)"/\1/p' | head -n 1 | tr '\t' ' ')
@@ -45,9 +46,10 @@ if [ "$ENABLE_WIFI" = 1 ] && command -v iwinfo >/dev/null 2>&1; then
       signal=$(printf '%s\n' "$info" | sed -n 's/.*Signal: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
       noise=$(printf '%s\n' "$info" | sed -n 's/.*Noise: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
       bitrate=$(printf '%s\n' "$info" | sed -n 's/.*Bit Rate: *\([0-9.][0-9.]*\) MBit\/s.*/\1/p' | head -n 1)
-      assoc=$(iwinfo "$iface" assoclist 2>/dev/null)
+      # iwinfo prints "No station connected" for an empty radio, so empty output means a failed query.
+      assoc=$(iwinfo "$iface" assoclist 2>/dev/null) || assoc=""
       case "$assoc" in
-        *"No information available"*) clients="" ;;
+        ""|*"No information available"*) clients="" ;;
         *) clients=$(printf '%s\n' "$assoc" | grep -c '^[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:' || true) ;;
       esac
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
@@ -105,7 +107,7 @@ cache_ok=0
 if [ -f "$CACHE" ] && [ ! -L "$CACHE" ] && [ -n "$(find "$CACHE" -user "$(id -u)" 2>/dev/null)" ]; then
   cache_ok=1
 fi
-if [ "$cache_ok" = 1 ] && awk -F '\t' '($1 == "FIRMWARE" && $4 == "err") || ($1 == "PACKAGES" && $3 == "err") { e = 1 } END { exit !e }' "$CACHE" 2>/dev/null; then
+if [ "$cache_ok" = 1 ] && awk -F '\t' '($1 == "FIRMWARE" && ($4 == "err" || $2 == "unknown")) || ($1 == "PACKAGES" && $3 == "err") { e = 1 } END { exit !e }' "$CACHE" 2>/dev/null; then
   max="$UPDATES_ERR_CACHE_MIN"
 fi
 if [ "$cache_ok" = 1 ] && [ -s "$CACHE" ] && [ -n "$(find "$CACHE" -mmin -"$max" 2>/dev/null)" ]; then
@@ -154,7 +156,8 @@ else
   # mktemp creates a new file exclusively, so a planted symlink cannot redirect the write.
   if tmp=$(mktemp "${CACHE}.XXXXXX" 2>/dev/null); then
     if printf '%s\n' "$out" > "$tmp"; then
-      mv -f "$tmp" "$CACHE"
+      # -T replaces a symlink to a directory instead of moving the file into that directory.
+      mv -fT "$tmp" "$CACHE" || rm -f "$tmp"
     else
       rm -f "$tmp"
     fi

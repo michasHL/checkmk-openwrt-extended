@@ -142,9 +142,15 @@ def check_openwrt_firmware(
         )
     else:
         avail_state = State(params.get("update_available_state", State.WARN.value))
+        # Plain "owut upgrade" stays on the installed release branch (major.minor).
+        command = (
+            "owut upgrade"
+            if installed_v[:2] == latest_v[:2]
+            else f"owut upgrade --version-to {section.latest}"
+        )
         yield Result(
             state=avail_state,
-            summary=f"{section.installed} installed, {section.latest} available (owut upgrade)",
+            summary=f"{section.installed} installed, {section.latest} available ({command})",
         )
 
 
@@ -158,7 +164,7 @@ def check_openwrt_packages(
     section: OpenWrtUpdates,
 ) -> CheckResult:
     if not section.pkg_ok:
-        yield Result(state=State.UNKNOWN, summary="Package index update failed")
+        yield Result(state=State.UNKNOWN, summary="Package update check failed")
         return
 
     fw_outdated = bool(

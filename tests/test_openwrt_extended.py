@@ -57,6 +57,7 @@ class TestOpenWrtWifi(unittest.TestCase):
         raw = [
             ["phy0-ap0", "Ex", "ample", "1", "2.412", "HE20", "30", "-42", "-92", "54.0", "5"],
             ["phy1-ap0", "Guest", "36", "5.180", "HE160", "23", "0", "-92", "", ""],
+            ["phy2-ap0", "Stripped", "36", "5.180", "HE160", "23", "0", "-92", ""],
         ]
         section = openwrt_wifi.parse_openwrt_wifi(raw)
         self.assertEqual(section["phy0-ap0"].essid, "Ex ample")
@@ -66,6 +67,7 @@ class TestOpenWrtWifi(unittest.TestCase):
         res = list(openwrt_wifi.check_openwrt_wifi("phy1-ap0", {}, section))
         self.assertIn(State.UNKNOWN, [r.state for r in res if isinstance(r, Result)])
         self.assertNotIn("openwrt_wifi_clients", [m.name for m in res if isinstance(m, Metric)])
+        self.assertIsNone(section["phy2-ap0"].clients)
 
 
 class TestOpenWrtIpset(unittest.TestCase):
@@ -109,6 +111,7 @@ class TestOpenWrtUpdates(unittest.TestCase):
         self.assertEqual(list(openwrt_updates.discover_openwrt_firmware(section)), [Service()])
         fw = list(openwrt_updates.check_openwrt_firmware({}, section))
         self.assertEqual(fw[0].state, State.WARN)
+        self.assertTrue(fw[0].summary.endswith("(owut upgrade)"))
 
         # Suppressed while firmware is outdated
         pkg = list(
@@ -117,6 +120,12 @@ class TestOpenWrtUpdates(unittest.TestCase):
             )
         )
         self.assertTrue(all(r.state == State.OK for r in pkg if isinstance(r, Result)))
+
+    def test_firmware_cross_branch_upgrade_names_version(self) -> None:
+        section = openwrt_updates.parse_openwrt_updates([["FIRMWARE", "24.10.5", "25.12.6", "ok"]])
+        fw = list(openwrt_updates.check_openwrt_firmware({}, section))
+        self.assertEqual(fw[0].state, State.WARN)
+        self.assertIn("owut upgrade --version-to 25.12.6", fw[0].summary)
 
     def test_firmware_current_warns_on_packages(self) -> None:
         raw = [
@@ -195,7 +204,7 @@ class TestOpenWrtUpdates(unittest.TestCase):
 
         pkg = list(openwrt_updates.check_openwrt_packages({}, section))
         self.assertEqual(pkg[0].state, State.UNKNOWN)
-        self.assertIn("Package index update failed", pkg[0].summary)
+        self.assertIn("Package update check failed", pkg[0].summary)
 
     def test_invalid_package_count_and_unknown_installed_release(self) -> None:
         raw = [
@@ -219,6 +228,7 @@ class TestAgentPluginUpdatesCache(unittest.TestCase):
         age_minutes: int,
         apk_list_exit: int = 0,
         cache_is_symlink: bool = False,
+        cache_links_to_dir: bool = False,
     ) -> tuple[str, str, bool]:
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = pathlib.Path(tmp)
@@ -230,7 +240,11 @@ class TestAgentPluginUpdatesCache(unittest.TestCase):
             cache_file = tmp_path / "updates.cache"
             marker_file = tmp_path / "stub_called"
 
-            if cache_is_symlink:
+            if cache_links_to_dir:
+                victim_dir = tmp_path / "victim_dir"
+                victim_dir.mkdir()
+                cache_file.symlink_to(victim_dir)
+            elif cache_is_symlink:
                 victim = tmp_path / "victim"
                 victim.write_text(cache_content, encoding="utf-8")
                 cache_file.symlink_to(victim)
@@ -273,6 +287,9 @@ class TestAgentPluginUpdatesCache(unittest.TestCase):
                 text=True,
                 check=True,
             )
+            if cache_links_to_dir:
+                self.assertEqual(list(victim_dir.iterdir()), [])
+                self.assertFalse(cache_file.is_symlink())
             if cache_is_symlink:
                 self.assertFalse(cache_file.is_symlink())
                 self.assertEqual(victim.read_text(encoding="utf-8"), cache_content)
@@ -316,6 +333,17 @@ class TestAgentPluginUpdatesCache(unittest.TestCase):
         self.assertTrue(called)
         self.assertNotIn("fake", stdout)
         self.assertIn("PACKAGES\t1\tok\tcurl", cache)
+
+    def test_symlink_to_directory_is_replaced(self) -> None:
+        _stdout, cache, called = self._run_plugin("", age_minutes=0, cache_links_to_dir=True)
+        self.assertTrue(called)
+        self.assertIn("PACKAGES\t1\tok\tcurl", cache)
+
+    def test_unknown_installed_release_refreshes_after_30_minutes(self) -> None:
+        _stdout, _cache, called = self._run_plugin(
+            "FIRMWARE\tunknown\t25.12.6\tok\nPACKAGES\t0\tok\t\n", age_minutes=60
+        )
+        self.assertTrue(called)
 
 
 if __name__ == "__main__":
