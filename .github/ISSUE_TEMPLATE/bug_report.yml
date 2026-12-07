@@ -23,8 +23,8 @@ body:
   - type: input
     id: target_os
     attributes:
-      label: Monitored host OS / target software version
-      placeholder: e.g. OpenWrt 25.12.6 / Debian 13 + Trivy 0.76.2 / InfluxDB 2.7
+      label: OpenWrt version and device
+      placeholder: e.g. OpenWrt 25.12.6 on a generic x86/64 device
     validations:
       required: false
   - type: textarea

@@ -30,7 +30,7 @@ ruff check .
 ruff format --check .
 
 # Shell script lint (if shell agent plugins exist)
-shellcheck agents/plugins/mk_*
+shellcheck agents/plugins/mk_* examples/install-on-openwrt.sh
 
 # Deterministic .mkp build check
 python3 build_mkp.py --source-dir . --out-dir dist .

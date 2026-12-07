@@ -75,7 +75,7 @@ def _build_deterministic_tgz(entries: list[tuple[str, bytes]]) -> bytes:
             tf.addfile(info, io.BytesIO(data))
 
     gz_buf = io.BytesIO()
-    with gzip.GzipFile(filename="", mode="wb", fileobj=gz_buf, mtime=0) as gz:
+    with gzip.GzipFile(filename="", mode="wb", fileobj=gz_buf, mtime=0, compresslevel=9) as gz:
         gz.write(raw_tar.getvalue())
     return gz_buf.getvalue()
 

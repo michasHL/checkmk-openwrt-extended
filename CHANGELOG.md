@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Security
+- The agent plugin writes the update cache through `mktemp` and ignores a cache file that is a symlink or owned by another user. A local user can no longer make the root-run plugin overwrite a file or report fake update data.
+- The default update cache moved from `/tmp/mk_openwrt_updates.cache` to `/var/run/mk_openwrt_updates.cache`, which only root can write.
+- The plugin replaces the cache with `mv -T`, so a cache path that is a symlink to a directory no longer receives the file inside that directory.
+- `examples/install-on-openwrt.sh` checks every `authorized_keys` line with the Checkmk key, compared by key data rather than comment. It stops when any of them lacks the forced command, because dropbear uses the first matching line.
+- CI pins every GitHub Action to a commit SHA and checks out without persisting the token.
+
+### Fixed
+- `OpenWrt ipset` no longer warns about small sets when no rule is set. The minimum element levels are off by default, as the README says.
+- Disabled UCI ipsets (`option enabled '0'`) are no longer discovered and reported as CRIT.
+- UCI ipset entries with a space, such as `192.0.2.1 443`, count as one entry.
+- A tab in a Wi-Fi ESSID no longer shifts the other columns of the `openwrt_wifi` section.
+- The Wi-Fi client count includes stations without signal data. When `iwinfo` has no station data or fails, the client count is UNKNOWN instead of 0. The `openwrt_wifi` section uses `nostrip()`, so Checkmk keeps the empty client column.
+- A failed `owut versions` or package listing is reported as an error instead of being cached as OK.
+- An unreadable `/etc/openwrt_release` or an invalid package count makes the firmware or package service UNKNOWN. An unknown installed release is retried after 30 minutes like other errors.
+- `OpenWrt Firmware` names `owut upgrade --version-to <version>` when the newer release is on another release branch.
+- `OpenWrt Packages` reports "Package update check failed" for any failed index refresh or package listing.
+- The missing-set message for ipsets no longer names `inet fw4` when `IPSET_TABLE` is set to another table.
+- The README's manual install steps use `cp` and `chmod`, because stock OpenWrt has no `install` command.
+- The README's manual install steps only add the key line when the key is not in `authorized_keys` yet.
+- `build_mkp.py` sets the gzip compression level explicitly, so the `.mkp` checksum does not depend on the Python version.
+- `shellcheck` in CI also covers `examples/install-on-openwrt.sh`.
+
 ## [1.0.0] - 2026-12-05
 
 First public release.
