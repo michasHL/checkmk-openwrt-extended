@@ -55,9 +55,19 @@ keep_on_sysupgrade "$PLUGIN"
 # The key may only run the agent: no shell, no port/agent/X11 forwarding, no pty.
 # dropbear keeps /etc/dropbear/authorized_keys across sysupgrade by default.
 PUBKEY=$(head -n 1 "$PUBKEY_FILE")
+KEY_BLOB=$(printf '%s\n' "$PUBKEY" | awk '{print $2}')
+if [ -z "$KEY_BLOB" ]; then
+  echo "error: $PUBKEY_FILE does not look like an SSH public key" >&2
+  exit 1
+fi
 LINE="command=\"$AGENT\",no-port-forwarding,no-agent-forwarding,no-X11-forwarding,no-pty $PUBKEY"
 [ -e "$KEYS" ] || { touch "$KEYS"; chmod 0600 "$KEYS"; }
 if ! grep -qxF "$LINE" "$KEYS"; then
+  # dropbear uses the first line that matches a key, so a second, restricted line would not apply.
+  if grep -qF "$KEY_BLOB" "$KEYS"; then
+    echo "error: this key is already in $KEYS with other options; remove that line and run again" >&2
+    exit 1
+  fi
   echo "$LINE" >> "$KEYS"
   echo "authorized the Checkmk key in $KEYS"
 fi

@@ -11,17 +11,19 @@
 #   ENABLE_IPSET=1
 #   ENABLE_UPDATES=1
 #   IPSET_TABLE="inet fw4"
-#   UPDATES_CACHE_FILE="/tmp/mk_openwrt_updates.cache"
+#   UPDATES_CACHE_FILE="/var/run/mk_openwrt_updates.cache"
 #   UPDATES_CACHE_MIN=360
 #   UPDATES_ERR_CACHE_MIN=30
 ENABLE_WIFI=1
 ENABLE_IPSET=1
 ENABLE_UPDATES=1
 IPSET_TABLE="inet fw4"
-UPDATES_CACHE_FILE="/tmp/mk_openwrt_updates.cache"
+UPDATES_CACHE_FILE="/var/run/mk_openwrt_updates.cache"
 UPDATES_CACHE_MIN=360
 UPDATES_ERR_CACHE_MIN=30
 CFG_FILE="${MK_CONFDIR:-/etc/check_mk}/openwrt_extended.cfg"
+NL='
+'
 if [ -r "$CFG_FILE" ]; then
   # shellcheck disable=SC1090
   . "$CFG_FILE"
@@ -34,7 +36,7 @@ if [ "$ENABLE_WIFI" = 1 ] && command -v iwinfo >/dev/null 2>&1; then
     echo "<<<openwrt_wifi:sep(9)>>>"
     for iface in $ifaces; do
       info=$(iwinfo "$iface" info 2>/dev/null)
-      essid=$(printf '%s\n' "$info" | sed -n 's/.*ESSID: *"\(.*\)"/\1/p' | head -n 1)
+      essid=$(printf '%s\n' "$info" | sed -n 's/.*ESSID: *"\(.*\)"/\1/p' | head -n 1 | tr '\t' ' ')
       [ -z "$essid" ] && essid="unknown"
       channel=$(printf '%s\n' "$info" | sed -n 's/.*Channel: *\([0-9][0-9]*\).*/\1/p' | head -n 1)
       freq=$(printf '%s\n' "$info" | sed -n 's/.*Channel: *[0-9][0-9]* (\([0-9.]*\) GHz).*/\1/p' | head -n 1)
@@ -43,10 +45,14 @@ if [ "$ENABLE_WIFI" = 1 ] && command -v iwinfo >/dev/null 2>&1; then
       signal=$(printf '%s\n' "$info" | sed -n 's/.*Signal: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
       noise=$(printf '%s\n' "$info" | sed -n 's/.*Noise: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
       bitrate=$(printf '%s\n' "$info" | sed -n 's/.*Bit Rate: *\([0-9.][0-9.]*\) MBit\/s.*/\1/p' | head -n 1)
-      clients=$(iwinfo "$iface" assoclist 2>/dev/null | grep -c ' dBm' || true)
+      assoc=$(iwinfo "$iface" assoclist 2>/dev/null)
+      case "$assoc" in
+        *"No information available"*) clients="" ;;
+        *) clients=$(printf '%s\n' "$assoc" | grep -c '^[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:' || true) ;;
+      esac
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$iface" "$essid" "${channel:-}" "${freq:-}" "${htmode:-}" \
-        "${txpower:-}" "${signal:-}" "${noise:-}" "${bitrate:-}" "${clients:-0}"
+        "${txpower:-}" "${signal:-}" "${noise:-}" "${bitrate:-}" "${clients:-}"
     done
   fi
 fi
@@ -57,8 +63,13 @@ if [ "$ENABLE_IPSET" = 1 ] && command -v uci >/dev/null 2>&1 && command -v nft >
   if [ -n "$ipsets" ]; then
     echo "<<<openwrt_ipset:sep(9)>>>"
     for sec in $ipsets; do
+      # firewall4 does not create disabled sets.
+      case "$(uci -q get "firewall.${sec}.enabled")" in
+        0|off|false|no|disabled) continue ;;
+      esac
       name=$(uci -q get "firewall.${sec}.name" || echo "$sec")
-      uci_entries=$(uci -q get "firewall.${sec}.entry" 2>/dev/null | wc -w | tr -d ' ')
+      # One list item per line, so entries like "192.0.2.1 443" count once.
+      uci_entries=$(uci -q -d "$NL" get "firewall.${sec}.entry" 2>/dev/null | grep -c . || true)
       # shellcheck disable=SC2086
       if nft_out=$(nft list set $IPSET_TABLE "$name" 2>/dev/null); then
         present=1
@@ -89,10 +100,15 @@ fi
 if [ "$ENABLE_UPDATES" = 1 ]; then
 CACHE="$UPDATES_CACHE_FILE"
 max="$UPDATES_CACHE_MIN"
-if [ -r "$CACHE" ] && awk -F '\t' '($1 == "FIRMWARE" && $4 == "err") || ($1 == "PACKAGES" && $3 == "err") { e = 1 } END { exit !e }' "$CACHE" 2>/dev/null; then
+# Only trust a regular cache file owned by the user running the plugin (root).
+cache_ok=0
+if [ -f "$CACHE" ] && [ ! -L "$CACHE" ] && [ -O "$CACHE" ]; then
+  cache_ok=1
+fi
+if [ "$cache_ok" = 1 ] && awk -F '\t' '($1 == "FIRMWARE" && $4 == "err") || ($1 == "PACKAGES" && $3 == "err") { e = 1 } END { exit !e }' "$CACHE" 2>/dev/null; then
   max="$UPDATES_ERR_CACHE_MIN"
 fi
-if [ -s "$CACHE" ] && [ -n "$(find "$CACHE" -mmin -"$max" 2>/dev/null)" ]; then
+if [ "$cache_ok" = 1 ] && [ -s "$CACHE" ] && [ -n "$(find "$CACHE" -mmin -"$max" 2>/dev/null)" ]; then
   echo "<<<openwrt_updates:sep(9)>>>"
   cat "$CACHE"
 else
@@ -103,8 +119,8 @@ else
   fi
   latest=""
   fw_status="err"
-  if command -v owut >/dev/null 2>&1; then
-    latest=$(owut versions 2>/dev/null | sed -n 's/^ *\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\) (.*latest.*$/\1/p' | tail -n 1)
+  if command -v owut >/dev/null 2>&1 && owut_out=$(owut versions 2>/dev/null); then
+    latest=$(printf '%s\n' "$owut_out" | sed -n 's/^ *\([0-9][0-9]*\.[0-9][0-9]*\.[0-9][0-9]*\) (.*latest.*$/\1/p' | tail -n 1)
     [ -n "$latest" ] && fw_status="ok"
   fi
 
@@ -112,18 +128,16 @@ else
   pkg_status="err"
   pkg_samples=""
   if command -v apk >/dev/null 2>&1; then
-    if apk update -q >/dev/null 2>&1; then
+    if apk update -q >/dev/null 2>&1 && upg=$(apk list --upgradable 2>/dev/null); then
       pkg_status="ok"
-      upg=$(apk list --upgradable 2>/dev/null)
       if [ -n "$upg" ]; then
         pkg_count=$(printf '%s\n' "$upg" | wc -l | tr -d ' ')
         pkg_samples=$(printf '%s\n' "$upg" | head -n 5 | sed 's/-[0-9][^ ]* .*//' | tr '\n' ',' | sed 's/,$//')
       fi
     fi
   elif command -v opkg >/dev/null 2>&1; then
-    if opkg update >/dev/null 2>&1; then
+    if opkg update >/dev/null 2>&1 && upg=$(opkg list-upgradable 2>/dev/null); then
       pkg_status="ok"
-      upg=$(opkg list-upgradable 2>/dev/null)
       if [ -n "$upg" ]; then
         pkg_count=$(printf '%s\n' "$upg" | wc -l | tr -d ' ')
         pkg_samples=$(printf '%s\n' "$upg" | head -n 5 | awk '{print $1}' | tr '\n' ',' | sed 's/,$//')
@@ -131,12 +145,19 @@ else
     fi
   fi
 
-  {
+  out=$(
     printf 'FIRMWARE\t%s\t%s\t%s\n' "${installed:-unknown}" "${latest:-}" "$fw_status"
     printf 'PACKAGES\t%s\t%s\t%s\n' "$pkg_count" "$pkg_status" "$pkg_samples"
-  } > "${CACHE}.new"
-  mv -f "${CACHE}.new" "$CACHE"
+  )
   echo "<<<openwrt_updates:sep(9)>>>"
-  cat "$CACHE"
+  printf '%s\n' "$out"
+  # mktemp creates a new file exclusively, so a planted symlink cannot redirect the write.
+  if tmp=$(mktemp "${CACHE}.XXXXXX" 2>/dev/null); then
+    if printf '%s\n' "$out" > "$tmp"; then
+      mv -f "$tmp" "$CACHE"
+    else
+      rm -f "$tmp"
+    fi
+  fi
 fi
 fi

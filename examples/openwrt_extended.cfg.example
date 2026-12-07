@@ -12,7 +12,8 @@ IPSET_TABLE="inet fw4"
 
 # owut and apk/opkg queries are slow and hit the network, so the plugin caches them.
 # Minutes to keep a good result, and minutes to keep an error result before retrying.
-UPDATES_CACHE_FILE="/tmp/mk_openwrt_updates.cache"
+# Keep the cache in a directory that only root can write.
+UPDATES_CACHE_FILE="/var/run/mk_openwrt_updates.cache"
 UPDATES_CACHE_MIN=360
 UPDATES_ERR_CACHE_MIN=30
 

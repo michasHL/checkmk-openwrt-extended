@@ -6,13 +6,13 @@ Security fixes are provided for the latest minor/patch release on the `main` bra
 
 ## Reporting a Vulnerability
 
-Because Checkmk agent plugins often run with elevated privileges (`root`) on monitored hosts and special agents handle API credentials, please **do not** report security vulnerabilities in public GitHub issues or pull requests.
+The agent plugin runs as `root` on OpenWrt devices, and the install script edits dropbear's `authorized_keys`. Please **do not** report security vulnerabilities in public GitHub issues or pull requests.
 
-Instead, report vulnerabilities privately using **GitHub Security Advisories** (**Security → Advisories → Report a vulnerability** in this repository), or contact the maintainer listed in `manifest.json`.
+Instead, report vulnerabilities privately with GitHub's private vulnerability reporting (**Security → Advisories → Report a vulnerability** in this repository).
 
 Please include:
 - Affected MKP version and Checkmk version
-- Component involved (agent plugin, special agent, check plugin, or ruleset)
+- Component involved (agent plugin, install script, check plugin, or ruleset)
 - Steps to reproduce or a minimal proof of concept (with any private hostnames/tokens redacted)
 - Potential impact and any suggested remediation
 

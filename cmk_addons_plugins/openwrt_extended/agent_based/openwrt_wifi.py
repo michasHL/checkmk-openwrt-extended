@@ -33,7 +33,7 @@ class WifiRadio:
     signal_dbm: int | None
     noise_dbm: int | None
     bitrate_mbps: float | None
-    clients: int
+    clients: int | None
 
 
 def _opt_int(val: str) -> int | None:
@@ -55,6 +55,9 @@ def parse_openwrt_wifi(string_table: StringTable) -> dict[str, WifiRadio]:
     for row in string_table:
         if len(row) < 10:
             continue
+        if len(row) > 10:
+            # Older agents copied tabs in the ESSID verbatim; the last eight columns are fixed.
+            row = [row[0], " ".join(row[1:-8]), *row[-8:]]
         iface = row[0].strip()
         if not iface:
             continue
@@ -68,7 +71,7 @@ def parse_openwrt_wifi(string_table: StringTable) -> dict[str, WifiRadio]:
             signal_dbm=_opt_int(row[6]),
             noise_dbm=_opt_int(row[7]),
             bitrate_mbps=_opt_float(row[8]),
-            clients=_opt_int(row[9]) or 0,
+            clients=_opt_int(row[9]),
         )
     return parsed
 
@@ -105,14 +108,17 @@ def check_openwrt_wifi(
 
     yield Result(state=State.OK, summary=", ".join(parts))
 
-    yield from check_levels(
-        value=radio.clients,
-        levels_upper=params.get("clients_upper"),
-        levels_lower=params.get("clients_lower"),
-        metric_name="openwrt_wifi_clients",
-        label="Clients",
-        render_func=lambda v: str(int(v)),
-    )
+    if radio.clients is None:
+        yield Result(state=State.UNKNOWN, summary="Clients: iwinfo returned no station data")
+    else:
+        yield from check_levels(
+            value=radio.clients,
+            levels_upper=params.get("clients_upper"),
+            levels_lower=params.get("clients_lower"),
+            metric_name="openwrt_wifi_clients",
+            label="Clients",
+            render_func=lambda v: str(int(v)),
+        )
 
     if radio.signal_dbm is not None and radio.signal_dbm != 0:
         yield Metric("openwrt_wifi_signal", radio.signal_dbm)

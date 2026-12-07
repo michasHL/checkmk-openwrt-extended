@@ -72,8 +72,9 @@ def parse_openwrt_updates(string_table: StringTable) -> OpenWrtUpdates:
             try:
                 pkg_count = int(row[1])
             except ValueError:
-                pkg_count = 0
-            pkg_ok = row[2].strip() == "ok"
+                pkg_count = -1
+            pkg_ok = row[2].strip() == "ok" and pkg_count >= 0
+            pkg_count = max(pkg_count, 0)
             if len(row) >= 4 and row[3].strip():
                 pkg_samples = tuple(p.strip() for p in row[3].split(",") if p.strip())
 
@@ -102,6 +103,13 @@ def check_openwrt_firmware(
         yield Result(
             state=State.UNKNOWN,
             summary=f"owut versions failed (installed: {section.installed})",
+        )
+        return
+
+    if section.installed == "unknown":
+        yield Result(
+            state=State.UNKNOWN,
+            summary="Installed release unknown (/etc/openwrt_release not readable)",
         )
         return
 

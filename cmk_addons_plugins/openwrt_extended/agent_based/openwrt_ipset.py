@@ -69,13 +69,13 @@ def check_openwrt_ipset(
     if not info.present:
         yield Result(
             state=State.CRIT,
-            summary=f"Set '{info.name}' missing from nftables table inet fw4 (UCI entries: {info.uci_entries})",
+            summary=f"Set '{info.name}' missing from nftables (UCI entries: {info.uci_entries})",
         )
         return
 
     yield from check_levels(
         value=info.nft_elements,
-        levels_lower=params.get("elements_lower", ("fixed", (10, 1))),
+        levels_lower=params.get("elements_lower"),
         metric_name="openwrt_ipset_elements",
         label="nftables elements",
         render_func=lambda v: str(int(v)),
@@ -93,6 +93,6 @@ check_plugin_openwrt_ipset = CheckPlugin(
     service_name="OpenWrt ipset %s",
     discovery_function=discover_openwrt_ipset,
     check_function=check_openwrt_ipset,
-    check_default_parameters={"elements_lower": ("fixed", (10, 1))},
+    check_default_parameters={},
     check_ruleset_name="openwrt_ipset",
 )

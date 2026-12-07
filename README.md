@@ -78,9 +78,11 @@ sh /tmp/install-on-openwrt.sh /tmp/check_mk_agent.openwrt /tmp/mk_openwrt_extend
 To do it by hand on the device:
 
 ```sh
-install -m 0755 /tmp/check_mk_agent.openwrt /usr/bin/check_mk_agent
+cp /tmp/check_mk_agent.openwrt /usr/bin/check_mk_agent
+chmod 0755 /usr/bin/check_mk_agent
 mkdir -p /usr/lib/check_mk_agent/plugins
-install -m 0755 /tmp/mk_openwrt_extended /usr/lib/check_mk_agent/plugins/mk_openwrt_extended
+cp /tmp/mk_openwrt_extended /usr/lib/check_mk_agent/plugins/mk_openwrt_extended
+chmod 0755 /usr/lib/check_mk_agent/plugins/mk_openwrt_extended
 cat >> /etc/sysupgrade.conf <<'EOF'
 /usr/bin/check_mk_agent
 /usr/lib/check_mk_agent/plugins/mk_openwrt_extended
@@ -89,7 +91,9 @@ echo "command=\"/usr/bin/check_mk_agent\",no-port-forwarding,no-agent-forwarding
   >> /etc/dropbear/authorized_keys
 ```
 
-The key line restricts the key to the agent: no shell, no forwarding, no pty. dropbear keeps `/etc/dropbear/` across sysupgrade.
+Stock OpenWrt has no `install` command, so the steps use `cp` and `chmod`. Check that the agent is in place before you add the key line.
+
+The key line restricts the key to the agent: no shell, no forwarding, no pty. dropbear uses the first line that matches a key, so the key must not already be in `authorized_keys` without these options. The install script stops with an error in that case. dropbear keeps `/etc/dropbear/` across sysupgrade.
 
 ### 4. Point Checkmk at the agent
 
@@ -110,12 +114,14 @@ ENABLE_WIFI=1
 ENABLE_IPSET=1
 ENABLE_UPDATES=1
 IPSET_TABLE="inet fw4"
-UPDATES_CACHE_FILE="/tmp/mk_openwrt_updates.cache"
+UPDATES_CACHE_FILE="/var/run/mk_openwrt_updates.cache"
 UPDATES_CACHE_MIN=360
 UPDATES_ERR_CACHE_MIN=30
 ```
 
 If you create the file, add `/etc/check_mk/openwrt_extended.cfg` to `/etc/sysupgrade.conf` as well.
+
+The plugin runs as root. Keep `UPDATES_CACHE_FILE` in a directory that only root can write, such as `/var/run`. The plugin ignores a cache file that is a symlink or that another user owns.
 
 ### 6. Discover services
 
@@ -133,9 +139,10 @@ The rulesets are under Setup, Services, Service monitoring rules:
 - **Networking, OpenWrt Wi-Fi radio.** Matches by Wi-Fi interface, such as `phy0-ap0`.
   - Upper levels on associated clients are off by default and prefill 40 for WARN and 60 for CRIT.
   - Lower levels on associated clients are off by default and prefill 1 for WARN and 0 for CRIT.
+  - When `iwinfo` reports "No information available" for the station list, the client count is UNKNOWN.
 - **Networking, OpenWrt firewall4 nftables ipset.** Matches by ipset name, such as `allow_v4`.
   - Minimum number of nftables set elements is off by default and prefills 10 for WARN and 1 for CRIT.
-  - A set that is configured in UCI but missing from nftables is always CRIT.
+  - A set that is configured in UCI but missing from nftables is always CRIT. Sets with `option enabled '0'` are skipped, because firewall4 does not create them.
 - **Operating System, OpenWrt Firmware (owut).** Host rule. Versions are compared numerically (`X.Y.Z` and `X.Y.Z-rcN`). A newer stable OpenWrt release is WARN by default, including when a release candidate can move to the final release. Non-release builds such as `SNAPSHOT` and releases newer than the latest stable release stay OK and do not suppress package alerts.
 - **Operating System, OpenWrt Packages (apk/opkg).** Host rule.
   - Upgradable packages default to 1 for WARN and 50 for CRIT.
@@ -158,16 +165,16 @@ PACKAGES	12	ok	curl,ca-bundle
 
 | Section | Columns |
 | :--- | :--- |
-| `openwrt_wifi` | interface, ESSID, channel, frequency (GHz), HT mode, Tx power (dBm), signal (dBm), noise (dBm), bit rate (MBit/s), associated clients |
-| `openwrt_ipset` | ipset name, present in nftables (`1`/`0`), nftables element count, UCI entry count |
+| `openwrt_wifi` | interface, ESSID (tabs replaced by spaces), channel, frequency (GHz), HT mode, Tx power (dBm), signal (dBm), noise (dBm), bit rate (MBit/s), associated clients (empty if unknown) |
+| `openwrt_ipset` | ipset name, present in nftables (`1`/`0`), nftables element count, UCI `entry` list items |
 | `openwrt_updates` | `FIRMWARE` installed, latest, status (`ok`/`err`); `PACKAGES` upgradable count, status, up to five package names |
 
 ## Troubleshooting
 
 - **No services discovered.** Run `/usr/lib/check_mk_agent/plugins/mk_openwrt_extended` on the device and check that it prints `<<<openwrt_...>>>` sections. Check `chmod 0755` on the plugin. From the Checkmk site, verify delivery with `cmk -d <host> | grep -A 10 '<<<openwrt_'` and test discovery with `cmk -IIv --detect-plugins=openwrt_wifi,openwrt_ipset,openwrt_firmware,openwrt_packages <host>`.
-- **A section is missing.** Each section is skipped when its tool is not installed: `iwinfo` for Wi-Fi, `uci` and `nft` for ipsets. The ipset section also needs at least one `config ipset` in `/etc/config/firewall`. A different firewall table can be set with `IPSET_TABLE`.
+- **A section is missing.** Each section is skipped when its tool is not installed: `iwinfo` for Wi-Fi, `uci` and `nft` for ipsets. The ipset section also needs at least one enabled `config ipset` in `/etc/config/firewall`. A different firewall table can be set with `IPSET_TABLE`.
 - **`OpenWrt Firmware` shows no latest release.** Install `owut` (`apk add owut` or `opkg install owut`) and check that the device can reach the OpenWrt sysupgrade server: `owut versions`.
-- **Update results look old.** Firmware and package checks are cached in `/tmp/mk_openwrt_updates.cache` for 360 minutes (30 minutes after an error). Delete the file to refresh on the next agent run.
+- **Update results look old.** Firmware and package checks are cached in `/var/run/mk_openwrt_updates.cache` for 360 minutes (30 minutes after an error). Delete the file to refresh on the next agent run.
 - **Plugin or agent gone after a firmware upgrade.** Add both paths to `/etc/sysupgrade.conf` (installation step 3).
 - **SSH asks for a password or prints a banner.** Check that the key line in `/etc/dropbear/authorized_keys` starts with `command="/usr/bin/check_mk_agent"` and that the datasource rule uses `-o BatchMode=yes`.
 - **Ruleset missing after `mkp enable`.** Run `omd reload apache` as the site user and reload the Setup page.
