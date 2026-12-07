@@ -46,12 +46,16 @@ if [ "$ENABLE_WIFI" = 1 ] && command -v iwinfo >/dev/null 2>&1; then
       signal=$(printf '%s\n' "$info" | sed -n 's/.*Signal: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
       noise=$(printf '%s\n' "$info" | sed -n 's/.*Noise: *\(-\?[0-9][0-9]*\) dBm.*/\1/p' | head -n 1)
       bitrate=$(printf '%s\n' "$info" | sed -n 's/.*Bit Rate: *\([0-9.][0-9.]*\) MBit\/s.*/\1/p' | head -n 1)
-      # iwinfo prints "No station connected" for an empty radio, so empty output means a failed query.
-      assoc=$(iwinfo "$iface" assoclist 2>/dev/null) || assoc=""
-      case "$assoc" in
-        ""|*"No information available"*) clients="" ;;
-        *) clients=$(printf '%s\n' "$assoc" | grep -c '^[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:' || true) ;;
-      esac
+      # Current iwinfo prints nothing for a radio without stations (older builds print "No station connected"),
+      # so only a failed command or "No information available" leaves the client count unknown.
+      if assoc=$(iwinfo "$iface" assoclist 2>/dev/null); then
+        case "$assoc" in
+          *"No information available"*) clients="" ;;
+          *) clients=$(printf '%s\n' "$assoc" | grep -c '^[0-9A-Fa-f][0-9A-Fa-f]:[0-9A-Fa-f][0-9A-Fa-f]:' || true) ;;
+        esac
+      else
+        clients=""
+      fi
       printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' \
         "$iface" "$essid" "${channel:-}" "${freq:-}" "${htmode:-}" \
         "${txpower:-}" "${signal:-}" "${noise:-}" "${bitrate:-}" "${clients:-}"

@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-07
+
+### Fixed
+- `OpenWrt Wi-Fi <iface>` reports 0 clients for a radio without stations. Current `iwinfo` prints nothing for an empty station list, which 1.0.0 treated as a failed query and reported as UNKNOWN. The client count is now UNKNOWN only when `iwinfo assoclist` fails or reports "No information available".
+
 ## [1.0.0] - 2026-12-07
 
 First public release.

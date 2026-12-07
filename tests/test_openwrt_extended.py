@@ -346,5 +346,61 @@ class TestAgentPluginUpdatesCache(unittest.TestCase):
         self.assertTrue(called)
 
 
+class TestAgentPluginWifiClients(unittest.TestCase):
+    PLUGIN = REPO_ROOT / "agents" / "plugins" / "mk_openwrt_extended"
+
+    def _clients(self, assoclist: str, assoclist_exit: int = 0) -> str:
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            conf_dir = tmp_path / "conf"
+            bin_dir = tmp_path / "bin"
+            conf_dir.mkdir()
+            bin_dir.mkdir()
+            (conf_dir / "openwrt_extended.cfg").write_text(
+                "ENABLE_IPSET=0\nENABLE_UPDATES=0\n", encoding="utf-8"
+            )
+            (tmp_path / "assoclist").write_text(assoclist, encoding="utf-8")
+            iwinfo_stub = bin_dir / "iwinfo"
+            iwinfo_stub.write_text(
+                "#!/bin/sh\n"
+                "if [ $# -eq 0 ]; then echo 'phy0-ap0  ESSID: \"Test\"'; exit 0; fi\n"
+                'if [ "$2" = "info" ]; then echo \'          Channel: 36 (5.180 GHz)  HT Mode: HE80\'; exit 0; fi\n'
+                f'if [ "$2" = "assoclist" ]; then cat "{tmp_path / "assoclist"}"; exit {assoclist_exit}; fi\n'
+                "exit 0\n",
+                encoding="utf-8",
+            )
+            iwinfo_stub.chmod(iwinfo_stub.stat().st_mode | stat.S_IXUSR)
+
+            env = os.environ.copy()
+            env["MK_CONFDIR"] = str(conf_dir)
+            env["PATH"] = f"{bin_dir}:{env.get('PATH', '/usr/bin:/bin')}"
+            proc = subprocess.run(
+                ["sh", str(self.PLUGIN)], env=env, capture_output=True, text=True, check=True
+            )
+            rows = [line for line in proc.stdout.splitlines() if line.startswith("phy0-ap0\t")]
+            self.assertEqual(len(rows), 1)
+            return rows[0].split("\t")[9]
+
+    def test_radio_without_stations_has_zero_clients(self) -> None:
+        self.assertEqual(self._clients(""), "0")
+
+    def test_no_station_connected_has_zero_clients(self) -> None:
+        self.assertEqual(self._clients("No station connected\n"), "0")
+
+    def test_stations_are_counted(self) -> None:
+        assoclist = (
+            "02:00:00:00:00:01  -62 dBm / -91 dBm (SNR 29)  100 ms ago\n"
+            "\tRX: 72.2 MBit/s, MCS 7\n"
+            "02:00:00:00:00:02  unknown  200 ms ago\n"
+        )
+        self.assertEqual(self._clients(assoclist), "2")
+
+    def test_no_information_available_is_unknown(self) -> None:
+        self.assertEqual(self._clients("No information available\n"), "")
+
+    def test_failed_query_is_unknown(self) -> None:
+        self.assertEqual(self._clients("", assoclist_exit=1), "")
+
+
 if __name__ == "__main__":
     unittest.main()
